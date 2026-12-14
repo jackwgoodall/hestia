@@ -25,7 +25,7 @@ a more in depth look at how to approach this and some of the potential pitfalls.
 ## Priors on the test characteristics
 You can define the test characteristics in three ways.
 
-**The first** is to provide the probability of a positive test directly for each compartment.
+**The first** is to provide the probability of a positive test directly for each state (or "compartment").
 Here the emission probabilities are fixed rather than estimated by the model:
 
 ```{r first, eval=FALSE}
@@ -35,7 +35,7 @@ obs_process <- make_observation_model(
 ```
 
 **The second** is to pass priors for the test charateristics to `estimate_test()` in the from
-of the Beta distribution - Beta$(\text{shape1}, \text{shape2})$ - and to specify which compartments are defined by a 
+of the Beta distribution - Beta$(\text{shape1}, \text{shape2})$ - and to specify which states are defined by a 
 positive test.  Here `sens` and `spec` become parameters to be estimated.  e.g.
 
 ```{r second, eval=FALSE}
@@ -108,7 +108,7 @@ ggplot(data.frame(sens = sens_draws), aes(sens)) +
 # Why estimate test characteristics?
 
 In the basic implementation the observation process model is specified by a fixed probability of
-testing positive in each compartment. In practice, the sensitivity and
+testing positive in each state. In practice, the sensitivity and
 specificity of a test are rarely known exactly. Values from a manufacturer or a
 validation study come with uncertainty, and they may not carry over to the
 setting of your study (different sampling, different lab, different variant etc).
@@ -121,38 +121,40 @@ and provides you with a posterior probability for these test characteristics.
 
 ## What the model needs
 
-{hestia} fits a hidden Markov model. Each person moves between hidden
-compartments (for example S, I and R), and on each test day we see a test
-result rather than the compartment itself. To link the two, the model needs the
-emission probabilities: the probability of each test result given the true
-compartment,
+{hestia} fits a hidden Markov model. Conceptually, each person moves between hidden
+states (such as S[usceptible], I[nfected] and R[ecovered]), and on each test day we see a test
+result rather than the state itself. The states and observed results are linked together by 
+emission probabilities, which are the probability of each test result given the true
+state, 
 
 $$
-P(\text{result} \mid \text{compartment}).
+P(\text{result} \mid \text{state}).
 $$
 
-These are properties of the test. They do not depend on the prior probaility of infection.
+These are properties of the test and do not depend on the prior probaility of infection.
 
 ## Sensitivity and specificity
 
-A test is designed to detect a target, such as viral RNA for PCR. For each
-test you say which compartments the target is present in. For PCR in an SIR
-model, the target is present in I and absent in S and R (note here that I[nfected] is defined by 
-target presence rather than clinical syndrome, and R[ecovered] by target clearance).
+A test is designed to detect some target.  This could be RNA for a viral PCR; antibody titre above a threshold for serology; or
+even a clinical observation. For each
+test you say which state the target is expected to be present in. e.g. for PCR in an SIR
+model, the target is expected to be present in I and absent in S and R (note here that I[nfected] is defined by 
+target presence rather than clinical syndrome, and R[ecovered] is defined by target clearance. This 
+may not be the right conceptulisation for your model).
 
 The two test characteristics are then defined relative to the target:
 
-* **Sensitivity (sens)**: the probability of a positive result when the target is
+* **Sensitivity (`sens`)**: the probability of a positive test result when the target is
   present.
-* **Specificity (spec)**: the probability of a negative result when the target is
-  absent. A false positive therefore happens with probability $1 - \text{spec}$.
+* **Specificity (`spec`)**: the probability of a negative result when the target is
+  absent. A false positive is therefore $1 - \text{spec}$.
 
 ## Building the emission matrix
 
-Each compartment takes one of two values, depending on whether the target is
+Each state takes one of two values, depending on whether the target is
 present:
 
-| Compartment | Target present? | P(positive \| compartment) | P(negative \| compartment) |
+| State | Target present? | P(positive \| state) | P(negative \| state) |
 |---|---|---|---|
 | S | No  | $1 - \text{spec}$ | $\text{spec}$ |
 | I | Yes | $\text{sens}$ | $1 - \text{sens}$ |
@@ -171,12 +173,12 @@ the PCR emission probabilities are:
 
 At each time step the model:
 
-1. predicts each person's hidden state (compartment) probabilities from the previous step and
+1. predicts each person's hidden state probabilities from the previous step and
    the household transmission process, then
-2. weights each compartment by the probability of the observed result: the
+2. weights each state by the probability of the observed result: the
    `positive` row if the test was positive, the `negative` row if negative,
    then
-3. rescales so the compartment probabilities sum to one (softmax).
+3. rescales so the state probabilities sum to one (softmax).
 
 For example, suppose a person's predicted probabilities before testing are
 S = 0.7, I = 0.2, R = 0.1 and their PCR is positive:
@@ -203,7 +205,7 @@ assumed to be independent given their corresponding hidden states at that time p
 
 If you swap the labels "target present" and "target absent" and replace `sens` with
 $1 - \text{spec}$ and `spec` with $1 - \text{sens}$ then emission matrix is unchanged
-apart from which compartments it is attached to. So a test with sensitivity = 0.95 and
+apart from which state it is attached to. So a test with sensitivity = 0.95 and
 specificity = 0.95, where most people are in S, can explain the data almost as well as a
 test with sensitivity = 0.05 and specificity = 0.05, where most people are in I.  
 How much of an issue this is depends on the model and data.
@@ -234,17 +236,17 @@ mirror image.
 
 The constraint restricts the joint prior to pairs where
 $\text{sens} + \text{spec} > 1$. Pairs outside that region have zero prior
-density. The remaining density is rescaled to integrate to one.
+density (the remaining density is rescaled to integrate to one).
 
 For example, if both input priors are uniform, the allowed region is the
 triangle above the line $\text{sens} + \text{spec} = 1$ in the unit square.
-Half of the joint prior probability is removed. The resulting marginal priors
-are not uniform: higher values of either characteristic leave more possible
+Half of the joint prior probability is therefore removed by the constraint and 
+the resulting marginal priors are not uniform: higher values of either characteristic leave more possible
 values for the other. The constraint also makes sensitivity and specificity
 dependent in the joint prior.
 
 The effect of this correction depends on both input priors. It is small when they place little
-probability outside the allowed region, but can be substantial for vague priors
+probability outside the "allowed" region, but can be substantial for vague priors
 or priors concentrated near that region's boundary.
 
 # Choosing priors
