@@ -378,7 +378,7 @@ is an important part of reviewing the impact of these decisions.
 ## Recommendations
 
 1. **Use informative priors where you can.** Draw on the manufacturer's data,
-   validation studies or the literature. Prefer a prior centred on a realistic
+   validation studies or something sensible from the literature. Prefer a prior centred on a realistic
    value with a widened prior standard deviation to a vague one.
 2. **Consider fixing what you know well.** If one test's characteristics are well established, 
    consider fixing it and estimating any others. This removes a source of non-identifiability.
