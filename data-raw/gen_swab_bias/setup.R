@@ -30,11 +30,26 @@
 #   each gamma mode. Differences within a column are due to the swabbing
 #   schedule (or fit mode) alone.
 
-suppressPackageStartupMessages({
-  library(hestia)
-  library(dplyr)
-  library(posterior)
-})
+gsb_require <- function(pkgs) {
+  missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing) > 0) {
+    stop(
+      "Missing R packages: ",
+      paste(missing, collapse = ", "),
+      "\nR library paths searched: ",
+      paste(.libPaths(), collapse = ", "),
+      "\nInstall e.g. from the hestia repo root:\n",
+      "  Rscript -e 'install.packages(c(\"dplyr\", \"posterior\", \"ggplot2\", \"scales\", ",
+      "\"remotes\"))'\n",
+      "  Rscript -e 'remotes::install_local(\".\", dependencies = TRUE)'   # hestia",
+      call. = FALSE
+    )
+  }
+  for (p in pkgs) {
+    suppressPackageStartupMessages(library(p, character.only = TRUE))
+  }
+}
+gsb_require(c("hestia", "dplyr", "posterior"))
 
 # Configuration --------------------------------------------------------------
 

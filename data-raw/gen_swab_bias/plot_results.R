@@ -8,7 +8,7 @@ script_dir <- if (length(file_arg) == 1) {
 }
 options(gsb_dir = script_dir)
 source(file.path(script_dir, "setup.R"))
-suppressPackageStartupMessages(library(ggplot2))
+gsb_require(c("ggplot2", "scales"))
 
 cfg <- gsb_config()
 files <- list.files(cfg$out_dir, pattern = "^task_\\d+\\.rds$", full.names = TRUE)
