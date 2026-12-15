@@ -429,8 +429,9 @@ run_one_task <- function(task_id, cfg = gsb_config()) {
       cfg
     ),
     error = function(e) {
-      message("Fit failed: ", conditionMessage(e))
-      data.frame(variable = NA_character_, error = conditionMessage(e))
+      # No result file is written, so a resubmitted array retries this task;
+      # stop() gives a non-zero exit so SLURM marks the task FAILED.
+      stop(sprintf("Task %d fit failed: %s", task_id, conditionMessage(e)), call. = FALSE)
     }
   )
   runtime_min <- as.numeric(difftime(Sys.time(), t0, units = "mins"))
