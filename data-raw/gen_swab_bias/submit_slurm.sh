@@ -16,7 +16,7 @@
 
 #SBATCH --job-name=hestia-gsb
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=4G
+#SBATCH --mem=16G
 #SBATCH --time=12:00:00
 #SBATCH --output=logs/%x_%A_%a.out
 

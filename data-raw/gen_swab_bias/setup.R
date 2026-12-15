@@ -136,6 +136,16 @@ if (gsb_backend() == "package") {
   for (f in c("checkers.R", "hestia_functions.R")) {
     source(file.path(gsb_repo_root(), "R", f))
   }
+  # cmdstanr is only the R interface: the CmdStan toolchain must exist too.
+  if (inherits(try(cmdstanr::cmdstan_version(), silent = TRUE), "try-error")) {
+    stop(
+      "CmdStan not found (cmdstanr looks in ~/.cmdstan and $CMDSTAN).\n",
+      "  Install once:  Rscript -e 'cmdstanr::install_cmdstan(cores = 4)'\n",
+      "  or point to an existing install:  export CMDSTAN=/path/to/cmdstan-2.xx.x\n",
+      "  (in your shell and in submit_slurm.sh)",
+      call. = FALSE
+    )
+  }
 }
 
 # Household transmission -----------------------------------------------------
