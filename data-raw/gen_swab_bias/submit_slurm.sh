@@ -20,7 +20,7 @@
 #SBATCH --time=12:00:00
 #SBATCH --output=logs/%x_%A_%a.out
 
-# module load R   # <- edit for your cluster
+ module load R
 
 cd "${SLURM_SUBMIT_DIR}"
 Rscript data-raw/gen_swab_bias/run_task.R "${SLURM_ARRAY_TASK_ID}"
