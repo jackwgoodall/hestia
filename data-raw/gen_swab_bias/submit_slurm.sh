@@ -22,5 +22,10 @@
 
  module load R
 
+# Fit without installing hestia: source its R files and compile
+# inst/stan/hmm.stan with cmdstanr. Run one GSB_QUICK=1 task first so the
+# Stan executable is compiled once before the array starts.
+export GSB_BACKEND=source
+
 cd "${SLURM_SUBMIT_DIR}"
 Rscript data-raw/gen_swab_bias/run_task.R "${SLURM_ARRAY_TASK_ID}"

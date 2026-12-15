@@ -38,10 +38,9 @@ gsb_require <- function(pkgs) {
       paste(missing, collapse = ", "),
       "\nR library paths searched: ",
       paste(.libPaths(), collapse = ", "),
-      "\nInstall e.g. from the hestia repo root:\n",
-      "  Rscript -e 'install.packages(c(\"dplyr\", \"posterior\", \"ggplot2\", \"scales\", ",
-      "\"remotes\"))'\n",
-      "  Rscript -e 'remotes::install_local(\".\", dependencies = TRUE)'   # hestia",
+      "\nInstall with e.g.\n",
+      "  Rscript -e 'install.packages(c(\"", paste(missing, collapse = "\", \""), "\"), ",
+      "repos = c(\"https://stan-dev.r-universe.dev\", \"https://cloud.r-project.org\"))'",
       call. = FALSE
     )
   }
@@ -49,7 +48,6 @@ gsb_require <- function(pkgs) {
     suppressPackageStartupMessages(library(p, character.only = TRUE))
   }
 }
-gsb_require(c("hestia", "dplyr", "posterior"))
 
 # Configuration --------------------------------------------------------------
 
@@ -110,6 +108,34 @@ gsb_dir <- function() {
     return(dirname(normalizePath(sub("^--file=", "", file_arg))))
   }
   "data-raw/gen_swab_bias"
+}
+
+# Backend --------------------------------------------------------------------
+#
+# GSB_BACKEND=package (default): library(hestia) and run_model(). Needs hestia
+#   installed (which needs rstan).
+# GSB_BACKEND=source: no hestia install. Sources hestia's R files from this
+#   checkout and fits this branch's inst/stan/hmm.stan with cmdstanr. Needs
+#   only checkmate, dplyr, tidyr, posterior, cmdstanr and a CmdStan install.
+
+gsb_backend <- function() {
+  b <- Sys.getenv("GSB_BACKEND", "package")
+  if (!b %in% c("package", "source")) {
+    stop("GSB_BACKEND must be 'package' or 'source', not '", b, "'.")
+  }
+  b
+}
+
+gsb_repo_root <- function() normalizePath(file.path(gsb_dir(), "..", ".."))
+options(dplyr.summarise.inform = FALSE)
+
+if (gsb_backend() == "package") {
+  gsb_require(c("hestia", "dplyr", "posterior"))
+} else {
+  gsb_require(c("checkmate", "dplyr", "tidyr", "posterior", "cmdstanr"))
+  for (f in c("checkers.R", "hestia_functions.R")) {
+    source(file.path(gsb_repo_root(), "R", f))
+  }
 }
 
 # Household transmission -----------------------------------------------------
@@ -244,6 +270,63 @@ cohort_stats <- function(daily, swabbed) {
 
 # Fitting --------------------------------------------------------------------
 
+#' Compiled hmm.stan, built once into <gsb_dir>/stan_exe and reused.
+#' @noRd
+gsb_stan_model <- function() {
+  exe_dir <- file.path(gsb_dir(), "stan_exe")
+  dir.create(exe_dir, showWarnings = FALSE, recursive = TRUE)
+  cmdstanr::cmdstan_model(
+    file.path(gsb_repo_root(), "inst", "stan", "hmm.stan"),
+    dir = exe_dir,
+    quiet = TRUE
+  )
+}
+
+#' Same model, data and initial values as hestia::run_model(), sampled with
+#' cmdstanr directly. Returns a draws_array named like run_model() output.
+#' @noRd
+fit_source <- function(inf_model, obs_model, fit_data, init_probs, cfg, stan_seed) {
+  dat_stan <- make_stan_data(inf_model, obs_model, fit_data, init_probs)
+  dat_stan$save_llik <- 0L
+  dat_stan$save_states <- 0L
+  dat_stan$y <- as.matrix(dat_stan$y)
+  dat_stan$trans_index <- as.matrix(dat_stan$trans_index)
+  dat_stan$mult_index <- as.matrix(dat_stan$mult_index)
+
+  obs_init <- init_obs_params(dat_stan)
+  init <- rep(
+    list(list(
+      logit_params = array(rep(0, dat_stan$n_params)),
+      logit_mult_params = array(rep(0, dat_stan$n_mult_params)),
+      beta0_eh = array(rep(qlogis(0.02), dat_stan$n_eh_inf_prob)),
+      beta0_ih = array(rep(qlogis(0.02), dat_stan$n_ih_inf_prob)),
+      spec = obs_init$spec,
+      sens = obs_init$sens
+    )),
+    cfg$chains
+  )
+
+  fit <- gsb_stan_model()$sample(
+    data = dat_stan,
+    init = init,
+    chains = cfg$chains,
+    parallel_chains = cfg$chains,
+    iter_warmup = cfg$iter %/% 2,
+    iter_sampling = cfg$iter %/% 2,
+    seed = stan_seed,
+    refresh = 0,
+    show_messages = FALSE
+  )
+
+  keep <- c(eh_prob = "eh_prob[1]", ih_prob = "ih_prob[1]")
+  if (dat_stan$n_params > 0) {
+    keep <- c(keep, gamma = "params[1]")
+  }
+  draws <- fit$draws(unname(keep), format = "draws_array")
+  posterior::variables(draws) <- names(keep)
+  draws
+}
+
 fit_scenario <- function(dat, gen_time, fit_gamma, cfg, stan_seed) {
   gamma_spec <- if (fit_gamma) NA else 1 / gen_time
   inf_model <- make_infection_model(
@@ -253,6 +336,16 @@ fit_scenario <- function(dat, gen_time, fit_gamma, cfg, stan_seed) {
   obs_model <- do.call(make_observation_model, cfg$obs_prob)
 
   fit_data <- dat[, c("hh_id", "part_id", "hh_size", "t", names(cfg$obs_prob))]
+  if (gsb_backend() == "source") {
+    return(fit_source(
+      inf_model,
+      obs_model,
+      fit_data,
+      c(1 - 2 * 1e-10, 1e-10, 1e-10),
+      cfg,
+      stan_seed
+    ))
+  }
   run_model(
     inf_model = inf_model,
     obs_model = obs_model,
