@@ -14,6 +14,7 @@ src/*.o
 *.gz
 hestia.Rcheck/*
 docs/
+data-raw/afterglow
 
 # Custom & local files
 *.quarto
