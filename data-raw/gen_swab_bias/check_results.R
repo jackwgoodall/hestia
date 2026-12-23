@@ -13,8 +13,24 @@ options(gsb_dir = script_dir)
 source(file.path(script_dir, "setup.R"))
 
 cfg <- gsb_config()
+tasks <- gsb_tasks(cfg)
 files <- list.files(cfg$out_dir, pattern = "^task_\\d+\\.rds$", full.names = TRUE)
-cat(sprintf("%d / %d task files in %s\n\n", length(files), nrow(gsb_tasks(cfg)), cfg$out_dir))
+cat(sprintf("%d / %d task files in %s\n\n", length(files), nrow(tasks), cfg$out_dir))
+
+# Tasks with no result file (timed out, out of memory, failed, or never run).
+done_ids <- as.integer(sub("^task_(\\d+)\\.rds$", "\\1", basename(files)))
+missing <- tasks[!tasks$task_id %in% done_ids, ]
+if (nrow(missing) > 0) {
+  cat("MISSING tasks by scenario:\n")
+  by_cell <- missing |>
+    count(gen_time, swab_interval, fit_mode, name = "n_missing") |>
+    arrange(gen_time, swab_interval, fit_mode)
+  print(as.data.frame(by_cell), row.names = FALSE)
+  cat("\nResubmit with:\n  sbatch --array=", paste(missing$task_id, collapse = ","),
+    " data-raw/gen_swab_bias/submit_slurm.sh\n\n",
+    sep = ""
+  )
+}
 if (length(files) == 0) {
   quit(save = "no")
 }
