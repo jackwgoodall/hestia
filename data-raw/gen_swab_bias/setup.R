@@ -325,7 +325,9 @@ fit_source <- function(inf_model, obs_model, fit_data, init_probs, cfg, stan_see
     iter_sampling = cfg$iter %/% 2,
     seed = stan_seed,
     refresh = 0,
-    show_messages = FALSE
+    # Keep sampler messages in the job log, so a chain that dies leaves its
+    # reason (e.g. "Killed", I/O error) rather than just "no chains finished".
+    show_messages = TRUE
   )
 
   keep <- c(eh_prob = "eh_prob[1]", ih_prob = "ih_prob[1]")
