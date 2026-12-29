@@ -316,6 +316,18 @@ fit_source <- function(inf_model, obs_model, fit_data, init_probs, cfg, stan_see
     cfg$chains
   )
 
+  # Chain CSVs (warmup included) go to stan_csv/task_XXXX/ rather than the
+  # session's temp dir, so they survive a failed fit for inspection. They are
+  # deleted once the fit succeeds. gsb_tasks() sets stan_seed = base_seed + task_id.
+  csv_dir <- file.path(
+    gsb_dir(),
+    "stan_csv",
+    sprintf("task_%04d", stan_seed - cfg$base_seed)
+  )
+  unlink(csv_dir, recursive = TRUE)
+  dir.create(csv_dir, recursive = TRUE, showWarnings = FALSE)
+
+  # Neither refresh nor save_warmup changes the draws: same seed, same chains.
   fit <- gsb_stan_model()$sample(
     data = dat_stan,
     init = init,
@@ -324,11 +336,18 @@ fit_source <- function(inf_model, obs_model, fit_data, init_probs, cfg, stan_see
     iter_warmup = cfg$iter %/% 2,
     iter_sampling = cfg$iter %/% 2,
     seed = stan_seed,
-    refresh = 0,
-    # Keep sampler messages in the job log, so a chain that dies leaves its
-    # reason (e.g. "Killed", I/O error) rather than just "no chains finished".
-    show_messages = TRUE
+    # Progress lines in the job log show how far each chain got. (With
+    # refresh = 0 cmdstanr also hides every other line a chain prints.)
+    refresh = 50,
+    show_messages = TRUE,
+    output_dir = csv_dir,
+    save_warmup = TRUE
   )
+
+  n_ok <- length(fit$output_files())
+  if (n_ok < cfg$chains) {
+    gsb_report_failed_chains(fit, csv_dir)
+  }
 
   keep <- c(eh_prob = "eh_prob[1]", ih_prob = "ih_prob[1]")
   if (dat_stan$n_params > 0) {
@@ -336,7 +355,22 @@ fit_source <- function(inf_model, obs_model, fit_data, init_probs, cfg, stan_see
   }
   draws <- fit$draws(unname(keep), format = "draws_array")
   posterior::variables(draws) <- names(keep)
+  if (n_ok == cfg$chains) {
+    unlink(csv_dir, recursive = TRUE)
+  }
   draws
+}
+
+#' Print each chain's exit status after a failure. A negative status is the
+#' signal that killed it (-9 SIGKILL, e.g. an out-of-memory killer; -11
+#' segfault; -6 abort); a positive one is an error Stan caught and reported.
+#' Whatever the chains printed is already in the job log above (refresh > 0).
+#' @noRd
+gsb_report_failed_chains <- function(fit, csv_dir) {
+  rc <- tryCatch(fit$return_codes(), error = function(e) NA)
+  message("Chain exit statuses: ", paste(rc, collapse = ", "))
+  message("Chain CSV files (warmup included) kept in ", csv_dir)
+  invisible(NULL)
 }
 
 fit_scenario <- function(dat, gen_time, fit_gamma, cfg, stan_seed) {
